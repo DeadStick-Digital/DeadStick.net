@@ -18,9 +18,10 @@ grep -q 'Engineered for media servers.' headstart/index.html
 grep -q 'BillingBird' headstart/index.html
 grep -q 'CarrierPigeonVPN' headstart/index.html
 grep -q 'DeadStick Dash' headstart/index.html
-grep -q 'Drive Vault' headstart/index.html
-grep -q 'Document Vault' headstart/index.html
+grep -q 'PhoneScribe' headstart/index.html
 grep -q 'DeadStick Utilities' headstart/index.html
+! grep -q 'Drive Vault' headstart/index.html
+! grep -q 'Document Vault' headstart/index.html
 grep -q 'contact@deadstick.net' headstart/support/index.html
 grep -q '5830 E 2nd St' headstart/privacy/index.html
 

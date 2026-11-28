@@ -23,26 +23,17 @@ reject() {
   fi
 }
 
-require '<h3>Drive Vault</h3>' index.html \
-  'Drive Vault should use its simplified display name'
-require '<h3>Document Vault</h3>' index.html \
-  'Document Vault should use its simplified display name'
+require '<h3>PhoneScribe</h3>' index.html \
+  'PhoneScribe should appear on the homepage'
+require 'Private Local Phone Backup' index.html \
+  'PhoneScribe homepage tag should match its local phone backup positioning'
 
-document_card_line="$(grep -n 'article class="app-card is-holos-document-vault' index.html | cut -d: -f1)"
-drive_card_line="$(grep -n 'article class="app-card is-holos-drive-vault' index.html | cut -d: -f1)"
-if (( document_card_line >= drive_card_line )); then
-  printf 'Expected Document Vault to appear before Drive Vault on the homepage\n' >&2
-  exit 1
-fi
-
+reject '<h3>Drive Vault</h3>' index.html \
+  'Archived Drive Vault card should not remain on the homepage'
+reject '<h3>Document Vault</h3>' index.html \
+  'Archived Document Vault card should not remain on the homepage'
 reject '<h3>Holos Drive Vault</h3>' index.html \
   'Holos Drive Vault should not remain as the homepage card title'
-
-byline_count="$(grep -c '<p class="app-byline">by DeadStick</p>' index.html)"
-if [[ "$byline_count" -ne 2 ]]; then
-  printf 'Expected exactly two DeadStick product-card bylines, found %s\n' "$byline_count" >&2
-  exit 1
-fi
 
 require '<h3>BillingBird</h3>' index.html \
   'BillingBird should remain unchanged'

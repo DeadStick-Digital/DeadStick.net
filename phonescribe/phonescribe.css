@@ -1,0 +1,343 @@
+/* PhoneScribe by DeadStick Digital — isolated product, gallery, and subpage styles. */
+:root {
+  --phonescribe: #1f518a;
+  --phonescribe-soft: #e3edf9;
+  --phonescribe-outline: #7da2cf;
+}
+
+.ps-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(240px, 0.68fr);
+  gap: 52px;
+  align-items: center;
+  padding-top: 64px;
+  padding-bottom: 52px;
+  border-bottom: 1px solid var(--border, #cbd0d8);
+}
+
+.ps-hero .eyebrow {
+  color: var(--phonescribe);
+}
+
+.ps-hero h1 {
+  font-size: clamp(40px, 4.9vw, 66px);
+  line-height: 1.06;
+  letter-spacing: -0.042em;
+  margin: 16px 0 22px;
+}
+
+.ps-hero > div > p {
+  max-width: 58ch;
+  color: var(--text-muted);
+  font-size: 18px;
+  line-height: 1.7;
+  margin: 0 0 26px;
+}
+
+.ps-hero .hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.ps-hero .btn {
+  min-height: 44px;
+}
+
+.ps-hero .dash-assent {
+  max-width: 60ch;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-soft);
+  margin: 0 0 20px;
+}
+
+.ps-hero .dash-assent a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ps-art {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  justify-self: center;
+  border-radius: 68px;
+  border: 1px solid var(--border, #cbd0d8);
+}
+
+.ps-facts {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  color: var(--text-soft);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-facts span {
+  padding: 7px 14px;
+  background: var(--surface, #f9fafa);
+  border: 1px solid var(--border, #cbd0d8);
+  border-radius: 999px;
+}
+
+.ps-figures {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Screenshot gallery */
+.ps-screens-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  margin-top: 24px;
+}
+
+.ps-screen-card {
+  margin: 0;
+  background: var(--surface, #f9fafa);
+  border: 1px solid var(--border, #cbd0d8);
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-screen-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  padding: 16px;
+  background: var(--surface-strong, #e1e4e8);
+  border: 0;
+  border-bottom: 1px solid var(--border, #cbd0d8);
+  cursor: zoom-in;
+  text-align: left;
+}
+
+.ps-screen-trigger:focus-visible {
+  outline: 2px solid var(--phonescribe);
+  outline-offset: -3px;
+}
+
+.ps-screen-trigger picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.ps-screen-trigger img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border, #cbd0d8);
+}
+
+.ps-screen-card figcaption {
+  padding: 16px 20px 18px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.ps-screen-card figcaption strong {
+  color: var(--text);
+}
+
+/* Pricing & glance side card */
+.ps-glance-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin: 18px 0 22px;
+}
+
+.ps-glance-list div {
+  padding-top: 12px;
+  border-top: 1px solid var(--border, #cbd0d8);
+}
+
+.ps-glance-list div:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.ps-glance-list dt {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-soft);
+  margin-bottom: 4px;
+}
+
+.ps-glance-list dd {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--phonescribe-soft);
+  color: var(--phonescribe);
+  border: 1px solid var(--phonescribe-outline);
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.ps-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ps-card-actions .btn {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
+}
+
+/* Native <dialog closedby="any"> lightbox */
+.ps-lightbox {
+  width: min(92vw, 1140px);
+  max-width: 1140px;
+  max-height: 90vh;
+  padding: 0;
+  border: 1px solid var(--border-strong, #aab3bf);
+  border-radius: 18px;
+  background: var(--surface, #f9fafa);
+  color: var(--text, #141821);
+  overflow: hidden;
+}
+
+.ps-lightbox::backdrop {
+  background: rgba(20, 24, 33, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.ps-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border, #cbd0d8);
+  background: var(--surface, #f9fafa);
+}
+
+.ps-lightbox-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ps-lightbox-close {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong, #aab3bf);
+  background: var(--bg-elev-2, #ffffff);
+  color: var(--text, #141821);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ps-lightbox-close:hover {
+  background: var(--surface-strong, #e1e4e8);
+}
+
+.ps-lightbox-body {
+  padding: 16px;
+  overflow: auto;
+  max-height: calc(90vh - 76px);
+  background: var(--bg, #ebecee);
+}
+
+.ps-lightbox-body img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border, #cbd0d8);
+}
+
+/* Legal/support subpage helpers */
+.ps-subpage-header {
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border, #cbd0d8);
+  margin-bottom: 28px;
+}
+
+.ps-subpage-header .eyebrow {
+  color: var(--phonescribe);
+}
+
+.ps-subpage-header h1 {
+  font-size: clamp(32px, 4vw, 48px);
+  letter-spacing: -0.035em;
+  line-height: 1.12;
+  margin: 12px 0 14px;
+}
+
+.ps-subpage-meta {
+  font-size: 13.5px;
+  color: var(--text-soft);
+  margin: 0 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-subpage-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.ps-subpage-nav .btn {
+  min-height: 44px;
+}
+
+@media (max-width: 960px) {
+  .ps-screens-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 679px) {
+  .ps-hero {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    padding-top: 36px;
+    padding-bottom: 36px;
+  }
+
+  .ps-art {
+    max-width: 180px;
+    border-radius: 40px;
+    grid-row: 1;
+  }
+}

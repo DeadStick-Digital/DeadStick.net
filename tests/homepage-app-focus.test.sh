@@ -95,13 +95,9 @@ require '<article class="app-card is-carrierpigeonvpn is-coming-soon" data-statu
   index.html \
   'CarrierPigeonVPN should expose the coming-soon state for the watermark'
 
-require '<article class="app-card is-holos-drive-vault is-coming-soon" data-status="Coming soon">' \
+require '<article class="app-card is-phonescribe is-coming-soon" data-status="Coming soon">' \
   index.html \
-  'Holos Drive Vault should expose the coming-soon state for the watermark'
-
-require '<article class="app-card is-holos-document-vault is-coming-soon" data-status="Coming soon">' \
-  index.html \
-  'Document Vault should expose the coming-soon state for the watermark'
+  'PhoneScribe should expose the coming-soon state for the watermark'
 
 require '<a class="app-icon app-icon-link" href="apps/billingbird.html" aria-label="Open BillingBird app page">' \
   index.html \
@@ -111,13 +107,9 @@ require '<a class="app-icon app-icon-link" href="apps/carrierpigeonvpn.html" ari
   index.html \
   'CarrierPigeonVPN icon should link to its app page'
 
-require '<a class="app-icon app-icon-link" href="apps/holos-drive-vault.html" aria-label="Open Holos Drive Vault app page">' \
+require '<a class="app-icon app-icon-link" href="phonescribe/" aria-label="Open PhoneScribe app page">' \
   index.html \
-  'Holos Drive Vault icon should link to its app page'
-
-require '<a class="app-icon app-icon-link" href="apps/holos-document-vault.html" aria-label="Open Document Vault app page">' \
-  index.html \
-  'Document Vault icon should link to its app page'
+  'PhoneScribe icon should link to its app page'
 
 require '.app-card.is-coming-soon::after' \
   styles.css \

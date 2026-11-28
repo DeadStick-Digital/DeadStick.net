@@ -15,11 +15,11 @@ extract_between() {
 }
 
 cp apps/carrierpigeonvpn.html "$tmp_dir/product"
-extract_between index.html '<!-- ==== CarrierPigeonVPN ==== -->' '<!-- ==== Document Vault ==== -->' "$tmp_dir/homepage"
-extract_between privacy.html '<h3>10.2 CarrierPigeonVPN</h3>' '<h3>10.3 ' "$tmp_dir/privacy"
+extract_between index.html '<!-- ==== CarrierPigeonVPN ==== -->' '<!-- ==== DeadStick Dash ==== -->' "$tmp_dir/homepage"
+extract_between privacy.html '<h3>10.2 CarrierPigeonVPN</h3>' '<h3 id="apps-phonescribe">10.3 ' "$tmp_dir/privacy"
 grep 'CarrierPigeonVPN</a> —' support.html > "$tmp_dir/support"
-extract_between deletion.html '<h2 id="carrierpigeonvpn">' '<h2 id="holos-document-vault">' "$tmp_dir/deletion"
-extract_between terms.html '<h3 id="apps-carrierpigeonvpn">' '<h3 id="apps-holos-document-vault">' "$tmp_dir/terms"
+extract_between deletion.html '<h2 id="carrierpigeonvpn">' '<h2 id="phonescribe">' "$tmp_dir/deletion"
+extract_between terms.html '<h3 id="apps-carrierpigeonvpn">' '<h3 id="apps-phonescribe">' "$tmp_dir/terms"
 cat "$tmp_dir"/* > "$tmp_dir/all"
 # Sentences wrap across lines in the HTML; compare with whitespace collapsed.
 for f in "$tmp_dir"/*; do tr -s ' \n\t' ' ' < "$f" > "$f.flat"; mv "$f.flat" "$f"; done

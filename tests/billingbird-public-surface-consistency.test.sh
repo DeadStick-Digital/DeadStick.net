@@ -97,8 +97,8 @@ grep -qF "CarrierPigeonVPN</a> — a private VPN for iPhone, Android phones, iPa
   echo 'CarrierPigeonVPN support line was removed unintentionally.' >&2
   exit 1
 }
-grep -qF 'through iCloud or Google Drive' terms.html || {
-  echo 'Other products\x27 Google Drive language was removed unintentionally.' >&2
+grep -qF '(iCloud, Google Drive)' privacy.html || {
+  echo 'Global cloud-provider wording was removed unintentionally.' >&2
   exit 1
 }
 
