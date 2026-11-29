@@ -66,7 +66,11 @@ grep -q 'RevenueCat, which works on our behalf' "$tmp_dir/product" \
 
 # Overall descriptions must retain the approved platform scope. Platform-specific
 # purchasing and removal instructions may still name their applicable devices.
-for surface in homepage product support privacy terms deletion; do
+for surface in homepage product; do
+  grep -qF 'iPhone (coming soon), Android phones, iPad, Mac, and Windows' "$tmp_dir/$surface" \
+    || { echo "CarrierPigeonVPN platform scope (with iPhone coming soon) missing from $surface." >&2; exit 1; }
+done
+for surface in support privacy terms deletion; do
   grep -qF 'iPhone, Android phones, iPad, Mac, and Windows' "$tmp_dir/$surface" \
     || { echo "CarrierPigeonVPN platform scope missing from $surface." >&2; exit 1; }
 done

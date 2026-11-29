@@ -91,9 +91,9 @@ require 'padding-top: 54px;' \
   styles.css \
   'Homepage apps section should start closer to the hero'
 
-require '<article class="app-card is-carrierpigeonvpn is-coming-soon" data-status="Coming soon">' \
+require '<article class="app-card is-carrierpigeonvpn" data-status="Available on Android">' \
   index.html \
-  'CarrierPigeonVPN should expose the coming-soon state for the watermark'
+  'CarrierPigeonVPN should show Available on Android'
 
 require '<article class="app-card is-phonescribe is-coming-soon" data-status="Coming soon">' \
   index.html \
