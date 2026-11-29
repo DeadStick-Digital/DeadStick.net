@@ -70,12 +70,12 @@
         <a class="btn" href="#deadstick-lineup">More from DeadStick →</a>
       </div>
 
-      <p class="dash-assent" style="margin-top:14px;">Version 1.1.0 (plugin 2026.11.03) · 100% Free · Zero Telemetry · Strictly Read-Only. By downloading or installing, you agree to the <a href="/terms.html#apps-headstart">Terms of Service</a> and <a href="/headstart/privacy/">Privacy Policy</a>.</p>
+      <p class="dash-assent" style="margin-top:14px;">Version 1.2.0 (plugin 2026.11.29) · 100% Free · Zero Telemetry · Strictly Read-Only. By downloading or installing, you agree to the <a href="/terms.html#apps-headstart">Terms of Service</a> and <a href="/headstart/privacy/">Privacy Policy</a>.</p>
 
       <div class="hs-facts">
         <span>~0.3s Cold-Drive Start</span>
-        <span>Plex (automatic) · Jellyfin &amp; Emby (filesystem scan)</span>
-        <span>Auto-Yields NVMe Space for Downloads</span>
+        <span>Auto-Detects Plex, Jellyfin &amp; Emby</span>
+        <span>Mover-Exempt SSD Preload Store</span>
         <span>100% Free · No Account or Cloud</span>
       </div>
     </div>
@@ -122,16 +122,16 @@
         <p>HeadStart keeps a complete catalog of every folder on every drive, so library browsing never wakes a sleeping drive and never hides a file that has not been preloaded yet. Only when someone actually presses Play does HeadStart wake that single target drive in the background and hand off the stream once it is up to speed.</p>
       </article>
       <article class="hs-card">
-        <h3>3. Automatic Free-Space Watchdog</h3>
-        <p>Using your NVMe drive for downloads or daily cache staging? HeadStart monitors your free space continuously. If a large download batch needs room, HeadStart automatically frees up low-priority preload data so your downloads never slow down, then rebuilds it when space recovers.</p>
+        <h3>3. Dynamic SSD Sizing &amp; Mover Lockout</h3>
+        <p>HeadStart measures your SSD on startup, reserves 20% free headroom (up to 500 GiB) for downloads, and keeps its preload store inside a hidden pool directory that Unraid Mover never moves back to the array — while automatically yielding space whenever downloads need room.</p>
       </article>
       <article class="hs-card">
         <h3>4. Polite Background Harvesting</h3>
-        <p>HeadStart prioritizes your newest movies and active TV shows first and harvests across a few drives at a time so the rest of your array stays spun down, quiet, and cool.</p>
+        <p>HeadStart activates only the drives holding uncached priority movies and episodes, pulls opening video segments sequentially with one reader per drive, and leaves sleeping drives untouched once your SSD preload store is populated.</p>
       </article>
       <article class="hs-card">
-        <h3>5. Works With Your Media Server</h3>
-        <p><strong>Plex</strong> is detected automatically. For <strong>Jellyfin</strong> or <strong>Emby</strong>, set your server's container name in the plugin settings and HeadStart builds its preload plan from a filesystem scan. Every client of that server — including <strong>Infuse</strong> — benefits with zero client configuration.</p>
+        <h3>5. Zero-Touch Media Server Setup</h3>
+        <p><strong>Plex, Jellyfin, and Emby</strong> containers — across single-folder and multi-share layouts — are detected automatically. Every client connected to your server, including <strong>Infuse</strong>, gets instant playback with zero client configuration.</p>
       </article>
       <article class="hs-card">
         <h3>6. Non-Destructive &amp; 1-Click Removable</h3>
@@ -157,7 +157,7 @@
         <h3>Windows, macOS &amp; WebDAV Streaming</h3>
         <p>Connecting from Windows, macOS, iOS, or Apple TV? HeadStart includes built-in read-only WebDAV and HTTP streaming endpoints alongside its live web dashboard. The Windows build runs the preloader with WebDAV/HTTP streaming only — it has no kernel mount, so Windows-hosted Plex, Jellyfin, or Emby libraries do not use it directly.</p>
         <ul>
-          <li><a href="https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.1.0/headstart-windows-amd64.exe" download="headstart-windows-amd64.exe"><strong>Windows Binary (x64)</strong></a> — preloader with WebDAV &amp; HTTP streaming and dashboard</li>
+          <li><a href="https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.2.0/headstart-windows-amd64.exe" download="headstart-windows-amd64.exe"><strong>Windows Binary (x64)</strong></a> — preloader with WebDAV &amp; HTTP streaming and dashboard</li>
           <li><strong>Windows &amp; macOS Clients:</strong> Browse or stream over WebDAV and HTTP in Finder, Explorer, VLC, or IINA.</li>
           <li><strong>Infuse &amp; Direct Players:</strong> Point Infuse or any HTTP byte-range player at your server's WebDAV or media stream address.</li>
         </ul>
@@ -273,7 +273,7 @@ document.querySelectorAll('.hs-copy-btn').forEach(function (btn) {
 });
 (function () {
   var REPO_API = 'https://api.github.com/repos/DeadStick-Digital/DeadStick.net/releases';
-  var HS_PING = 'https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.1.0/headstart-plugin-web.count';
+  var HS_PING = 'https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.2.0/headstart-plugin-web.count';
 
   function ping(url) {
     try {

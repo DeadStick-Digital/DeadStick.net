@@ -22,7 +22,7 @@
 </header>
 
 <main><div class="wrap dash-section dash-doc dash-support">
-<header class="support-intro"><div class="eyebrow">HeadStart support</div><h1>Instant playback, zero risk.</h1><p class="dash-date">Updated November 3, 2026</p>
+<header class="support-intro"><div class="eyebrow">HeadStart support</div><h1>Instant playback, zero risk.</h1><p class="dash-date">Updated November 29, 2026</p>
 <p>HeadStart is a 100% free NVMe SSD preloader for Unraid and Linux media servers running Plex, Jellyfin, or Emby (any client, including Infuse), with built-in WebDAV and HTTP streaming for Windows, macOS, and Apple TV clients.</p>
 </header>
 <div class="support-layout">
@@ -42,9 +42,9 @@
 <ol>
 <li><strong>Unraid WebGUI Plugin:</strong> Open your Unraid WebGUI → <strong>Plugins → Install Plugin</strong>, paste <code>https://www.deadstick.net/headstart/headstart.plg</code>, and click <strong>Install</strong>.</li>
 <li><strong>Or 1-Line Terminal Install:</strong> On Unraid run <code>curl -fsSL https://www.deadstick.net/headstart/install.sh | bash</code> over SSH, or on Ubuntu and Debian run <code>curl -fsSL https://www.deadstick.net/headstart/install.sh | sudo bash</code>.</li>
-<li><strong>First start:</strong> HeadStart builds a one-time catalog of every folder on every drive (this wakes each drive once), then attaches to your media server. Until the catalog is complete your server keeps using its normal media path.</li>
-<li><strong>Jellyfin or Emby:</strong> edit <code>/boot/config/plugins/headstart/headstart.cfg</code> on Unraid and set <code>PLEX_CONTAINER</code> to your server's container name, then restart HeadStart from the plugin or with <code>/usr/local/emhttp/plugins/headstart/rc.headstart restart</code>.</li>
-<li><strong>Open the Live Dashboard:</strong> the dashboard listens only on the server itself (<code>127.0.0.1:8999</code>) and requires the access token stored in <code>token</code> inside your HeadStart store. From another computer, use an SSH tunnel: <code>ssh -L 8999:127.0.0.1:8999 root@your-server</code>, then open <code>http://localhost:8999/?token=&lt;token&gt;</code>.</li>
+<li><strong>Zero-touch first start:</strong> HeadStart automatically selects your fastest mounted NVMe/SSD pool, measures its size (reserving 20% free headroom up to 500 GiB for downloads), builds a one-time folder catalog, activates only the array drives holding planned items to pull opening segments onto the SSD, and attaches to your Plex, Jellyfin, or Emby container automatically.</li>
+<li><strong>Unraid Settings &amp; Mover Lockout:</strong> View live status or adjust optional overrides in Unraid under <strong>Settings → Utilities → HeadStart</strong>. Preload files live inside a hidden <code>.headstart</code> pool folder so Unraid Mover never moves them back to the array, and overnight Mover relocations from cache to array disks keep existing NVMe preload files intact.</li>
+<li><strong>Open the Live Dashboard:</strong> the dashboard listens on the server itself (<code>127.0.0.1:8999</code>) and uses the access token stored in <code>.headstart/store/token</code> on your SSD. From another computer, use an SSH tunnel: <code>ssh -L 8999:127.0.0.1:8999 root@your-server</code>, then open <code>http://localhost:8999/?token=&lt;token&gt;</code>.</li>
 </ol>
 </section>
 <section class="support-section" id="questions" aria-labelledby="questions-title">

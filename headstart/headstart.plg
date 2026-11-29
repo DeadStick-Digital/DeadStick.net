@@ -2,14 +2,20 @@
 <!DOCTYPE PLUGIN [
   <!ENTITY name      "headstart">
   <!ENTITY author    "DeadStick Digital LLC">
-  <!ENTITY version   "2026.11.03">
-  <!ENTITY sha256    "f09d7074a6191103177a20e8e095a82994cb245d919e6a112930f168856536a6">
+  <!ENTITY version   "2026.11.29">
+  <!ENTITY sha256    "518055b3e94f30208e79c054c833a9fcf7afffa043116e1008e796b08f4a224b">
   <!ENTITY pluginURL "https://www.deadstick.net/headstart/headstart.plg">
-  <!ENTITY binaryURL "https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.1.0/headstart-linux-amd64">
+  <!ENTITY binaryURL "https://github.com/DeadStick-Digital/DeadStick.net/releases/download/headstart-v1.2.0/headstart-linux-amd64">
 ]>
-<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" min="6.12.0" support="https://www.deadstick.net/headstart/support/">
+<PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="&pluginURL;" icon="bolt" min="6.12.0" support="https://www.deadstick.net/headstart/support/">
 
 <CHANGES>
+###2026.11.29
+- Zero-touch auto-configuration: automatically selects the fastest mounted NVMe/SSD pool, detects Plex (official, LinuxServer, Binhex, Hotio), Jellyfin, or Emby containers, and supports both single (/data/media) and multi-mount (/movies + /tv or separate Unraid shares) layouts.
+- Dynamic SSD capacity measurement &amp; array pull: measures total and free SSD space, reserves 20% free headroom (up to 500 GiB) for downloads, activates sleeping array disks holding planned items, and pulls 30s head + 2 MiB tail + subtitle sidecars onto the SSD.
+- Permanent Unraid Mover lockout &amp; relocation preservation: stores preload chunks in /mnt/&lt;pool&gt;/.headstart/store (migrating legacy /mnt/&lt;pool&gt;/headstart/store automatically) so Unraid shfs, stock Mover, and Mover Tuning never move preload files to the array, while preserving cached NVMe chunks when Mover relocates media files from cache to diskN.
+- Mount namespace isolation &amp; engine hardening: isolates read-only FUSE container overlays from host mount propagation, prevents same-tier eviction thrashing, drops root privileges when reading Plex SQLite DB, adds Unraid Settings -&gt; Utilities -&gt; HeadStart UI, and rotates /var/log/headstart.log.
+
 ###2026.11.03
 - Authoritative per-disk directory catalog: media servers always see complete folder listings (uncached media is never hidden), and lookups for sleeping disks are answered from RAM.
 - The media server is attached only after the catalog is complete; trashed Plex items and music/photo libraries are no longer probed or preloaded.
@@ -56,48 +62,275 @@ install -m 0755 "${PLUGIN_BOOT}/headstart-&version;" /usr/local/bin/headstart
 # Remove binaries from previous plugin versions on the flash drive.
 find "${PLUGIN_BOOT}" -maxdepth 1 -type f -name 'headstart-20*' ! -name "headstart-&version;" -delete 2&gt;/dev/null || true
 
-# Detect persistent Unraid SSD/NVMe pool (never /mnt/user, /mnt/disk*, /mnt/disks, /mnt/remotes, or tmpfs)
-detect_pool() {
-  local mp base
-  while read -r _ mp _; do
-    case "$mp" in
-      /mnt/*)
-        base="${mp#/mnt/}"
-        case "$base" in
-          */*|user|user0|disk[0-9]*|disks|remotes|addons|rootshare) continue ;;
-          *)
-            echo "$mp"
-            return 0
-            ;;
-        esac
-        ;;
-    esac
-  done &lt; /proc/mounts
-  return 1
+# Verify a directory is an actual HeadStart preload store.
+is_headstart_store() {
+  [ -d "$1" ] &amp;&amp; {
+    [ -f "$1/token" ] || [ -d "$1/chunks" ] || [ -f "$1/index.json" ] || [ -f "$1/catalog.json" ]
+  }
 }
 
-if [ ! -f "${CFG_FILE}" ]; then
-  POOL_PATH="$(detect_pool || true)"
-  MEDIA_PATH="/mnt/user/data/media"
-  for cand in /mnt/user/data/media /mnt/user/media /mnt/user/Media; do
-    if [ -d "$cand" ]; then
-      MEDIA_PATH="$cand"
-      break
-    fi
+# Migrate any legacy /mnt/&lt;pool&gt;/headstart/store -&gt; /mnt/&lt;pool&gt;/.headstart/store so Unraid's shfs
+# and Mover never treat HeadStart's SSD preload store as a movable User Share.
+for pool_mp in /mnt/*; do
+  [ -d "${pool_mp}" ] || continue
+  pool_name="$(basename "${pool_mp}")"
+  case "${pool_name}" in
+    .*|user|user0|disk[0-9]*|parity*|disks|remotes|addons|rootshare) continue ;;
+  esac
+  if ! mountpoint -q "${pool_mp}" 2&gt;/dev/null; then
+    continue
+  fi
+  if [ -d "${pool_mp}/headstart/store" ] &amp;&amp; [ ! -e "${pool_mp}/.headstart" ] &amp;&amp; is_headstart_store "${pool_mp}/headstart/store"; then
+    echo "Migrating ${pool_mp}/headstart -&gt; ${pool_mp}/.headstart (Mover-exempt hidden pool directory)..."
+    mv "${pool_mp}/headstart" "${pool_mp}/.headstart" 2&gt;/dev/null || true
+  fi
+done
+
+# Remove any auto-created /boot/config/shares/headstart.cfg if no array disk or pool still has a "headstart" share folder.
+if [ -f "/boot/config/shares/headstart.cfg" ]; then
+  has_legacy_share=0
+  for d in /mnt/*/headstart; do
+    [ -e "$d" ] &amp;&amp; has_legacy_share=1 &amp;&amp; break
   done
-  cat &gt; "${CFG_FILE}" &lt;&lt;CFGEOF
-SSD_STORE="${POOL_PATH:+${POOL_PATH}/headstart/store}"
-MEDIA_ROOT="${MEDIA_PATH}"
+  if [ "${has_legacy_share}" -eq 0 ]; then
+    rm -f "/boot/config/shares/headstart.cfg"
+  fi
+fi
+
+if [ ! -f "${CFG_FILE}" ]; then
+  cat &gt; "${CFG_FILE}" &lt;&lt;'CFGEOF'
+# HeadStart Zero-Touch Configuration ("auto" discovers your fastest NVMe/SSD pool, media container, and shares)
+SSD_STORE="auto"
+MEDIA_ROOT="auto"
 FUSE_MOUNT="/mnt/disks/headstart_media"
 LISTEN_ADDR="127.0.0.1:8999"
-MIN_FREE_GIB="500"
-# Docker container of your media server (Plex, Jellyfin or Emby). HeadStart overlays its media path.
-PLEX_CONTAINER="Plex-Media-Server"
-CONTAINER_MOUNT="/data"
-# Optional explicit Plex database path; auto-discovered from the container's /config mount when empty.
-PLEX_DB=""
+# "auto" measures your SSD and reserves 20% free space (up to 500 GiB) for downloads/cache writes
+MIN_FREE_GIB="auto"
+# "auto" discovers Plex (official, LinuxServer, Binhex, Hotio), Jellyfin, or Emby automatically
+PLEX_CONTAINER="auto"
+CONTAINER_MOUNT="auto"
+PLEX_DB="auto"
 CFGEOF
+else
+  # Transparently update legacy /mnt/&lt;pool&gt;/headstart/store paths in existing headstart.cfg after migration.
+  sed -i 's|\(/mnt/[^/"'\'']*\)/headstart/store|\1/.headstart/store|g' "${CFG_FILE}" 2&gt;/dev/null || true
+  # Upgrade empty SSD_STORE or legacy fixed /data CONTAINER_MOUNT to "auto" so multi-mount &amp; SSD discovery work out of the box.
+  sed -i 's|^SSD_STORE=""$|SSD_STORE="auto"|' "${CFG_FILE}" 2&gt;/dev/null || true
+  sed -i 's|^CONTAINER_MOUNT="/data"$|CONTAINER_MOUNT="auto"|' "${CFG_FILE}" 2&gt;/dev/null || true
+  sed -i 's|^PLEX_DB=""$|PLEX_DB="auto"|' "${CFG_FILE}" 2&gt;/dev/null || true
 fi
+
+# Install logrotate rule so /var/log/headstart.log never fills Unraid's /var/log tmpfs.
+cat &gt; /etc/logrotate.d/headstart &lt;&lt;'LOGEOF'
+/var/log/headstart.log {
+  maxsize 2M
+  rotate 2
+  compress
+  copytruncate
+  missingok
+  notifempty
+}
+LOGEOF
+chmod 0644 /etc/logrotate.d/headstart
+
+# Install Unraid Plugins tab description
+cat &gt; "${PLUGIN_EMHTTP}/README.md" &lt;&lt;'READEOF'
+**HeadStart — Zero-Spinup SSD Preload Engine**
+
+Automatically measures your NVMe/SSD pool, activates sleeping array disks once to preload the first 30 seconds + 2 MiB seek index + subtitles of priority Movies and TV episodes onto your SSD (inside a Mover-exempt `.headstart` pool store), and serves instant playback while array drives spin up seamlessly in the background.
+READEOF
+
+# Install native Unraid Settings -&gt; Utilities -&gt; HeadStart management page
+cat &gt; "${PLUGIN_EMHTTP}/HeadStart.page" &lt;&lt;'PAGEEOF'
+Menu="Utilities"
+Title="HeadStart"
+Icon="bolt"
+---
+&lt;?php
+$cfgFile = '/boot/config/plugins/headstart/headstart.cfg';
+$rcScript = '/usr/local/emhttp/plugins/headstart/rc.headstart';
+$actionMsg = '';
+
+function hs_parse_cfg($file) {
+  $defaults = [
+    'SSD_STORE' =&gt; 'auto',
+    'MEDIA_ROOT' =&gt; 'auto',
+    'FUSE_MOUNT' =&gt; '/mnt/disks/headstart_media',
+    'LISTEN_ADDR' =&gt; '127.0.0.1:8999',
+    'MIN_FREE_GIB' =&gt; 'auto',
+    'PLEX_CONTAINER' =&gt; 'auto',
+    'CONTAINER_MOUNT' =&gt; 'auto',
+    'PLEX_DB' =&gt; 'auto',
+  ];
+  if (!is_file($file)) return $defaults;
+  foreach (file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+    $line = trim($line);
+    if ($line === '' || $line[0] === '#') continue;
+    $parts = explode('=', $line, 2);
+    if (count($parts) === 2) {
+      $k = trim($parts[0]);
+      $v = trim($parts[1], " \t\n\r\0\x0B\"'");
+      if (array_key_exists($k, $defaults)) $defaults[$k] = $v;
+    }
+  }
+  return $defaults;
+}
+
+function hs_clean_val($v, $fallback) {
+  $v = trim((string)$v);
+  $v = preg_replace('/["\'`$\\\\\r\n]/', '', $v);
+  return $v === '' ? $fallback : $v;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' &amp;&amp; isset($_POST['hs_op'])) {
+  $op = $_POST['hs_op'];
+  if ($op === 'save') {
+    $cur = hs_parse_cfg($cfgFile);
+    $cur['SSD_STORE'] = hs_clean_val($_POST['SSD_STORE'] ?? 'auto', 'auto');
+    $cur['MEDIA_ROOT'] = hs_clean_val($_POST['MEDIA_ROOT'] ?? 'auto', 'auto');
+    $cur['MIN_FREE_GIB'] = hs_clean_val($_POST['MIN_FREE_GIB'] ?? 'auto', 'auto');
+    $cur['PLEX_CONTAINER'] = hs_clean_val($_POST['PLEX_CONTAINER'] ?? 'auto', 'auto');
+    $cur['LISTEN_ADDR'] = hs_clean_val($_POST['LISTEN_ADDR'] ?? '127.0.0.1:8999', '127.0.0.1:8999');
+    $out = "# HeadStart Configuration\n";
+    foreach ($cur as $k =&gt; $v) {
+      $out .= $k . '="' . $v . "\"\n";
+    }
+    file_put_contents($cfgFile, $out);
+    exec(escapeshellarg($rcScript) . ' restart &gt;/dev/null 2&gt;&amp;1 &amp;');
+    $actionMsg = 'Configuration saved and HeadStart is restarting with the updated settings.';
+  } elseif ($op === 'start' || $op === 'stop' || $op === 'restart') {
+    exec(escapeshellarg($rcScript) . ' ' . escapeshellarg($op) . ' &gt;/dev/null 2&gt;&amp;1 &amp;');
+    $actionMsg = 'Triggered HeadStart ' . htmlspecialchars($op) . '. Refresh in a moment to view updated telemetry.';
+  }
+}
+
+$cfg = hs_parse_cfg($cfgFile);
+$pidFile = '/var/run/headstart.pid';
+$isRunning = false;
+if (is_file($pidFile)) {
+  $pid = trim((string)@file_get_contents($pidFile));
+  if ($pid !== '' &amp;&amp; ctype_digit($pid) &amp;&amp; file_exists("/proc/$pid")) {
+    $isRunning = true;
+  }
+}
+
+function hs_find_token($ssdCfg) {
+  if ($ssdCfg !== '' &amp;&amp; $ssdCfg !== 'auto' &amp;&amp; is_file($ssdCfg . '/token')) {
+    return trim((string)@file_get_contents($ssdCfg . '/token'));
+  }
+  foreach (glob('/mnt/*/.headstart/store/token') ?: [] as $p) {
+    $t = trim((string)@file_get_contents($p));
+    if ($t !== '') return $t;
+  }
+  return '';
+}
+
+function hs_fmt_bytes($b) {
+  $b = (float)$b;
+  if ($b &lt;= 0) return '0.00 MiB';
+  if ($b &gt;= 1099511627776) return number_format($b / 1099511627776, 2) . ' TiB';
+  if ($b &gt;= 1073741824) return number_format($b / 1073741824, 2) . ' GiB';
+  return number_format($b / 1048576, 2) . ' MiB';
+}
+
+$token = hs_find_token($cfg['SSD_STORE']);
+$listen = $cfg['LISTEN_ADDR'];
+$hostPort = preg_replace('/^(0\.0\.0\.0|\[::\]):/', '127.0.0.1:', $listen);
+if (strpos($hostPort, ':') === 0) $hostPort = '127.0.0.1' . $hostPort;
+
+$status = null;
+if ($isRunning &amp;&amp; $token !== '') {
+  $ctx = stream_context_create([
+    'http' =&gt; [
+      'method' =&gt; 'GET',
+      'header' =&gt; "X-HeadStart-Token: $token\r\n",
+      'timeout' =&gt; 2.0,
+    ]
+  ]);
+  $raw = @file_get_contents("http://$hostPort/api/status", false, $ctx);
+  if ($raw !== false) {
+    $status = json_decode($raw, true);
+  }
+}
+?&gt;
+&lt;style&gt;
+  .hs-wrap { max-width: 1120px; font-variant-numeric: tabular-nums; }
+  .hs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 14px 0; }
+  .hs-card { padding: 14px 16px; border: 1px solid rgba(128,128,128,0.28); border-radius: 6px; }
+  .hs-label { font-size: 11px; text-transform: uppercase; opacity: 0.75; margin-bottom: 6px; font-weight: 600; }
+  .hs-val { font-size: 20px; font-weight: 700; }
+  .hs-sub { font-size: 12px; opacity: 0.8; margin-top: 4px; word-break: break-all; }
+  .hs-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 18px 0; }
+  .hs-btn { min-height: 40px; padding: 8px 16px; cursor: pointer; }
+  .hs-notice { padding: 10px 14px; border: 1px solid rgba(76,199,100,0.5); border-radius: 6px; margin-bottom: 14px; }
+&lt;/style&gt;
+&lt;div class="hs-wrap"&gt;
+  &lt;?php if ($actionMsg !== ''): ?&gt;
+    &lt;div class="hs-notice"&gt;&lt;?= htmlspecialchars($actionMsg) ?&gt;&lt;/div&gt;
+  &lt;?php endif; ?&gt;
+
+  &lt;div class="hs-actions"&gt;
+    &lt;form method="post" style="display:inline;"&gt;
+      &lt;input type="hidden" name="csrf_token" value="&lt;?= htmlspecialchars($var['csrf_token'] ?? '') ?&gt;"&gt;
+      &lt;button class="hs-btn" type="submit" name="hs_op" value="start"&gt;Start&lt;/button&gt;
+      &lt;button class="hs-btn" type="submit" name="hs_op" value="restart"&gt;Restart &amp;amp; Sync&lt;/button&gt;
+      &lt;button class="hs-btn" type="submit" name="hs_op" value="stop"&gt;Stop &amp;amp; Detach&lt;/button&gt;
+    &lt;/form&gt;
+  &lt;/div&gt;
+
+  &lt;div class="hs-grid"&gt;
+    &lt;div class="hs-card"&gt;
+      &lt;div class="hs-label"&gt;Daemon Status&lt;/div&gt;
+      &lt;div class="hs-val"&gt;&lt;?= $isRunning ? '&amp;#9679; RUNNING' : '&amp;#9650; STOPPED' ?&gt;&lt;/div&gt;
+      &lt;div class="hs-sub"&gt;&lt;?= htmlspecialchars($status['harvest_phase'] ?? ($isRunning ? 'Starting / building catalog' : 'Service is stopped')) ?&gt;&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class="hs-card"&gt;
+      &lt;div class="hs-label"&gt;Measured SSD Capacity&lt;/div&gt;
+      &lt;div class="hs-val"&gt;&lt;?= $status ? hs_fmt_bytes($status['ssd_used_bytes'] ?? 0) . ' / ' . hs_fmt_bytes($status['ssd_total_bytes'] ?? 0) : '&amp;mdash;' ?&gt;&lt;/div&gt;
+      &lt;div class="hs-sub"&gt;&lt;?= $status ? ('Usable budget: ' . hs_fmt_bytes($status['effective_budget_bytes'] ?? 0) . ' (Free reserve: ' . hs_fmt_bytes($status['min_free_ssd_bytes'] ?? 0) . ')') : 'Measured automatically on start' ?&gt;&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class="hs-card"&gt;
+      &lt;div class="hs-label"&gt;Preloaded Library Files&lt;/div&gt;
+      &lt;div class="hs-val"&gt;&lt;?= $status ? number_format((int)($status['preloaded_files'] ?? 0)) : '&amp;mdash;' ?&gt;&lt;/div&gt;
+      &lt;div class="hs-sub"&gt;&lt;?= htmlspecialchars($status['ssd_path'] ?? 'Mover-exempt .headstart pool store') ?&gt;&lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class="hs-card"&gt;
+      &lt;div class="hs-label"&gt;Active Media Container&lt;/div&gt;
+      &lt;div class="hs-val"&gt;&lt;?= htmlspecialchars(($status['container_name'] ?? '') !== '' ? $status['container_name'] : 'Auto-Detect') ?&gt;&lt;/div&gt;
+      &lt;div class="hs-sub"&gt;
+        &lt;?php
+          $mounts = $status['attached_mounts'] ?? [];
+          echo !empty($mounts) ? ('Attached: ' . htmlspecialchars(implode(', ', $mounts))) : htmlspecialchars($status['media_root'] ?? 'Waiting for media container / catalog');
+        ?&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  &lt;/div&gt;
+
+  &lt;form method="post"&gt;
+    &lt;input type="hidden" name="csrf_token" value="&lt;?= htmlspecialchars($var['csrf_token'] ?? '') ?&gt;"&gt;
+    &lt;input type="hidden" name="hs_op" value="save"&gt;
+    &lt;dl&gt;
+      &lt;dt&gt;SSD Preload Store Path:&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="text" name="SSD_STORE" value="&lt;?= htmlspecialchars($cfg['SSD_STORE']) ?&gt;" size="48"&gt; &lt;em&gt;("auto" selects your fastest NVMe/SSD pool at &lt;code&gt;/mnt/&amp;lt;pool&amp;gt;/.headstart/store&lt;/code&gt; so Mover never touches it)&lt;/em&gt;&lt;/dd&gt;
+
+      &lt;dt&gt;Host Media Root:&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="text" name="MEDIA_ROOT" value="&lt;?= htmlspecialchars($cfg['MEDIA_ROOT']) ?&gt;" size="48"&gt; &lt;em&gt;("auto" discovers single or multi-share mounts directly from your media container)&lt;/em&gt;&lt;/dd&gt;
+
+      &lt;dt&gt;Minimum Free SSD Reserve (GiB):&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="text" name="MIN_FREE_GIB" value="&lt;?= htmlspecialchars($cfg['MIN_FREE_GIB']) ?&gt;" size="20"&gt; &lt;em&gt;("auto" reserves 20% of SSD capacity up to 500 GiB for downloads)&lt;/em&gt;&lt;/dd&gt;
+
+      &lt;dt&gt;Media Server Container:&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="text" name="PLEX_CONTAINER" value="&lt;?= htmlspecialchars($cfg['PLEX_CONTAINER']) ?&gt;" size="32"&gt; &lt;em&gt;("auto" detects Plex, LinuxServer, Binhex, Jellyfin, or Emby)&lt;/em&gt;&lt;/dd&gt;
+
+      &lt;dt&gt;Cockpit &amp;amp; WebDAV Listen Address:&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="text" name="LISTEN_ADDR" value="&lt;?= htmlspecialchars($cfg['LISTEN_ADDR']) ?&gt;" size="32"&gt;&lt;/dd&gt;
+
+      &lt;dt&gt;&amp;nbsp;&lt;/dt&gt;
+      &lt;dd&gt;&lt;input type="submit" value="Apply &amp;amp; Restart HeadStart"&gt;&lt;/dd&gt;
+    &lt;/dl&gt;
+  &lt;/form&gt;
+&lt;/div&gt;
+PAGEEOF
 
 cat &gt; "${RC_SCRIPT}" &lt;&lt;'RCEOF'
 #!/usr/bin/env bash
@@ -113,125 +346,204 @@ if [ -f "${CFG_FILE}" ]; then
   source "${CFG_FILE}"
 fi
 
-SSD_STORE="${SSD_STORE:-}"
-MEDIA_ROOT="${MEDIA_ROOT:-/mnt/user/data/media}"
+SSD_STORE="${SSD_STORE:-auto}"
+MEDIA_ROOT="${MEDIA_ROOT:-auto}"
 FUSE_MOUNT="${FUSE_MOUNT:-/mnt/disks/headstart_media}"
 LISTEN_ADDR="${LISTEN_ADDR:-127.0.0.1:8999}"
-MIN_FREE_GIB="${MIN_FREE_GIB:-500}"
-PLEX_CONTAINER="${PLEX_CONTAINER:-Plex-Media-Server}"
-CONTAINER_MOUNT="${CONTAINER_MOUNT:-/data}"
-PLEX_DB="${PLEX_DB:-}"
+MIN_FREE_GIB="${MIN_FREE_GIB:-auto}"
+PLEX_CONTAINER="${PLEX_CONTAINER:-auto}"
+CONTAINER_MOUNT="${CONTAINER_MOUNT:-auto}"
+PLEX_DB="${PLEX_DB:-auto}"
 
-# Detach EVERY HeadStart FUSE layer inside the media container, whatever path it was attached at.
-# HeadStart auto-aligns the attach path to the container's media bind (e.g. /data/media), so a fixed
-# path check would leave a dead layer behind and the server would see "Transport endpoint is not connected".
+# Detach EVERY HeadStart FUSE layer across both the configured container and all running Docker containers
+# so no media server can ever see "Transport endpoint is not connected" when HeadStart stops or restarts.
 detach_container_mounts() {
-  local pid src mp fstype
-  if [ -z "${PLEX_CONTAINER}" ] || ! command -v docker &gt;/dev/null 2&gt;&amp;1; then
+  local cid pid src mp fstype
+  if [ -x "${BIN}" ]; then
+    "${BIN}" detach -container-name="${PLEX_CONTAINER}" 2&gt;/dev/null || true
+  fi
+  if ! command -v docker &gt;/dev/null 2&gt;&amp;1; then
     return 0
   fi
-  pid="$(docker inspect -f '{{.State.Pid}}' "${PLEX_CONTAINER}" 2&gt;/dev/null || true)"
-  case "${pid}" in
-    ''|0|*[!0-9]*) return 0 ;;
-  esac
-  [ -r "/proc/${pid}/mounts" ] || return 0
-  if [ -x "${BIN}" ]; then
-    "${BIN}" detach -container-pid="${pid}" 2&gt;/dev/null || true
-  fi
-  # Fallback (binary missing or failed): lazily unmount any remaining HeadStart layer, deepest first.
-  while read -r src mp fstype _; do
-    if [ "${fstype}" = "fuse.headstart" ] || [ "${src}" = "headstart" ]; then
-      printf '%s\n' "${mp}"
-    fi
-  done &lt; "/proc/${pid}/mounts" | awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f2- | while IFS= read -r mp; do
-    nsenter -t "${pid}" -m -- umount -l "$(printf '%b' "${mp}")" 2&gt;/dev/null || true
+  for cid in $(docker ps -q 2&gt;/dev/null || true); do
+    pid="$(docker inspect -f '{{.State.Pid}}' "${cid}" 2&gt;/dev/null || true)"
+    case "${pid}" in
+      ''|0|*[!0-9]*) continue ;;
+    esac
+    [ -r "/proc/${pid}/mounts" ] || continue
+    while read -r src mp fstype _; do
+      if [ "${fstype}" = "fuse.headstart" ] || [ "${src}" = "headstart" ]; then
+        printf '%s\n' "${mp}"
+      fi
+    done &lt; "/proc/${pid}/mounts" | awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f2- | while IFS= read -r mp; do
+      nsenter -t "${pid}" -m -- umount -l "$(printf '%b' "${mp}")" 2&gt;/dev/null || true
+    done
   done
 }
 
 unmount_host_fuse() {
-  if [ -n "${FUSE_MOUNT}" ] &amp;&amp; grep -qs " ${FUSE_MOUNT} fuse.headstart " /proc/mounts; then
-    fusermount3 -u -z "${FUSE_MOUNT}" 2&gt;/dev/null || umount -l "${FUSE_MOUNT}" 2&gt;/dev/null || true
-  fi
+  local i
+  [ -n "${FUSE_MOUNT}" ] || return 0
+  for i in 1 2 3 4; do
+    if grep -qs " ${FUSE_MOUNT} fuse.headstart " /proc/mounts; then
+      fusermount3 -u -z "${FUSE_MOUNT}" 2&gt;/dev/null || umount -l "${FUSE_MOUNT}" 2&gt;/dev/null || true
+    else
+      break
+    fi
+  done
 }
 
-# Refuse store locations that would put chunks on the array, a share, the flash drive, or tmpfs.
-validate_store() {
+# Validate custom SSD_STORE paths and enforce Unraid Mover lockout.
+validate_and_lock_store() {
+  if [ "${SSD_STORE}" = "auto" ] || [ -z "${SSD_STORE}" ]; then
+    SSD_STORE="auto"
+    return 0
+  fi
   case "${SSD_STORE}" in
-    ""|/|/mnt|/mnt/user|/mnt/user/*|/mnt/user0|/mnt/user0/*|/mnt/disk[0-9]*|/mnt/disks|/mnt/disks/*|/mnt/remotes|/mnt/remotes/*|/mnt/addons|/mnt/addons/*|/boot|/boot/*|/var/lib/*|/tmp|/tmp/*|/run|/run/*)
-      echo "HeadStart: refusing unsafe SSD_STORE='${SSD_STORE}' (use a directory on an SSD/NVMe pool, e.g. /mnt/cache/headstart/store)." &gt;&amp;2
+    /|/mnt|/mnt/user|/mnt/user/*|/mnt/user0|/mnt/user0/*|/mnt/disk[0-9]*|/mnt/parity*|/mnt/disks|/mnt/disks/*|/mnt/remotes|/mnt/remotes/*|/mnt/addons|/mnt/addons/*|/mnt/rootshare|/mnt/rootshare/*|/boot|/boot/*|/var/lib/*|/tmp|/tmp/*|/run|/run/*)
+      echo "HeadStart: refusing unsafe SSD_STORE='${SSD_STORE}' (use 'auto' or a directory on a mounted SSD/NVMe pool such as /mnt/cache/.headstart/store)." &gt;&amp;2
       return 1
       ;;
   esac
-  case "${SSD_STORE%/}/" in
-    "${MEDIA_ROOT%/}/"*)
-      echo "HeadStart: refusing SSD_STORE inside MEDIA_ROOT (${MEDIA_ROOT})." &gt;&amp;2
-      return 1
+  if [ "${MEDIA_ROOT}" != "auto" ] &amp;&amp; [ -n "${MEDIA_ROOT}" ]; then
+    case "${SSD_STORE%/}/" in
+      "${MEDIA_ROOT%/}/"*)
+        echo "HeadStart: refusing SSD_STORE inside MEDIA_ROOT (${MEDIA_ROOT})." &gt;&amp;2
+        return 1
+        ;;
+    esac
+  fi
+  case "${SSD_STORE}" in
+    /mnt/*/*)
+      local rel="${SSD_STORE#/mnt/}"
+      local pool="${rel%%/*}"
+      local rest="${rel#*/}"
+      local topdir="${rest%%/*}"
+      if ! mountpoint -q "/mnt/${pool}" 2&gt;/dev/null; then
+        echo "HeadStart: pool /mnt/${pool} is not mounted; refusing to write SSD_STORE to RAM rootfs." &gt;&amp;2
+        return 1
+      fi
+      # Enforce cache-only share cfg if user configured a custom non-dot top-level directory on a pool.
+      if [ -n "${topdir}" ] &amp;&amp; [ "${topdir#.}" = "${topdir}" ] &amp;&amp; [ -d "/boot/config/shares" ]; then
+        case "${topdir}" in
+          appdata|data|media|movies|tv|domains|isos|system|downloads|backups) ;;
+          *)
+            local has_array_dir=0 d
+            for d in /mnt/disk[0-9]*/"${topdir}"; do
+              [ -e "$d" ] &amp;&amp; has_array_dir=1 &amp;&amp; break
+            done
+            if [ "${has_array_dir}" -eq 0 ] &amp;&amp; [ ! -f "/boot/config/shares/${topdir}.cfg" ]; then
+              cat &gt; "/boot/config/shares/${topdir}.cfg" &lt;&lt;SHAREEOF
+# Generated by HeadStart so Unraid Mover never moves SSD preload chunks to the array
+shareUseCache="only"
+shareCachePool="${pool}"
+shareCachePool2=""
+shareExport="-"
+shareFloor="0"
+SHAREEOF
+            fi
+            ;;
+        esac
+      fi
       ;;
   esac
   return 0
 }
 
-# Supervisor: runs headstart, probes liveness, and ALWAYS detaches the container overlay when headstart
-# exits for any reason (crash, OOM kill, health-check kill, or stop).
+normalize_health_url() {
+  local addr="${LISTEN_ADDR}"
+  case "${addr}" in
+    :*) addr="127.0.0.1${addr}" ;;
+    0.0.0.0:*) addr="127.0.0.1:${addr#0.0.0.0:}" ;;
+    \[::\]:*) addr="127.0.0.1:${addr#\[::\]:}" ;;
+  esac
+  printf 'http://%s/healthz' "${addr}"
+}
+
+resolve_min_free_flag() {
+  case "${MIN_FREE_GIB}" in
+    ""|auto|AUTO) printf '%s' "-1" ;;
+    *) printf '%s' "${MIN_FREE_GIB}" ;;
+  esac
+}
+
+# Supervisor: runs headstart, probes liveness, ALWAYS detaches container overlays immediately when headstart
+# exits for any reason, and automatically restarts after unexpected crashes with a 5-second backoff.
 supervise() {
   set +e
-  "${BIN}" serve \
-    -media="${MEDIA_ROOT}" \
-    -ssd="${SSD_STORE}" \
-    -mount="${FUSE_MOUNT}" \
-    -db="${PLEX_DB}" \
-    -container-name="${PLEX_CONTAINER}" \
-    -container-mount="${CONTAINER_MOUNT}" \
-    -listen="${LISTEN_ADDR}" \
-    -min-free-gib="${MIN_FREE_GIB}" &amp;
-  local child=$!
-  local fails=0 healthy_once=0 ok status=0 rc sleeper health stopping=0
-  trap 'stopping=1; kill -TERM "${child}" 2&gt;/dev/null; [ -n "${sleeper:-}" ] &amp;&amp; kill "${sleeper}" 2&gt;/dev/null' TERM HUP INT
-  local health_url="http://${LISTEN_ADDR/0.0.0.0/127.0.0.1}/healthz"
-  while :; do
-    sleep 30 &amp;
+  local stopping=0 child="" sleeper=""
+  trap 'stopping=1; [ -n "${child}" ] &amp;&amp; kill -TERM "${child}" 2&gt;/dev/null; [ -n "${sleeper}" ] &amp;&amp; kill "${sleeper}" 2&gt;/dev/null' TERM HUP INT
+
+  local health_url min_free_arg
+  health_url="$(normalize_health_url)"
+  min_free_arg="$(resolve_min_free_flag)"
+
+  while [ "${stopping}" -eq 0 ]; do
+    "${BIN}" serve \
+      -media="${MEDIA_ROOT}" \
+      -ssd="${SSD_STORE}" \
+      -mount="${FUSE_MOUNT}" \
+      -db="${PLEX_DB}" \
+      -container-name="${PLEX_CONTAINER}" \
+      -container-mount="${CONTAINER_MOUNT}" \
+      -listen="${LISTEN_ADDR}" \
+      -min-free-gib="${min_free_arg}" &amp;
+    child=$!
+    local fails=0 healthy_once=0 ok=0 status=0 rc=0 health=""
+
+    while :; do
+      sleep 30 &amp;
+      sleeper=$!
+      wait -n 2&gt;/dev/null
+      rc=$?
+      kill "${sleeper}" 2&gt;/dev/null
+      if [ "${stopping}" -eq 1 ]; then
+        wait "${child}" 2&gt;/dev/null
+        status=$?
+        break
+      fi
+      if ! kill -0 "${child}" 2&gt;/dev/null; then
+        wait "${child}" 2&gt;/dev/null
+        status=${rc}
+        break
+      fi
+      ok=0
+      health="$(curl -fsS -m 10 "${health_url}" 2&gt;/dev/null)"
+      if [ -n "${health}" ]; then
+        ok=1
+        healthy_once=1
+        case "${health}" in
+          *catalog=ready*)
+            if grep -qs " ${FUSE_MOUNT} fuse.headstart " /proc/mounts; then
+              timeout -s KILL 20 ls "${FUSE_MOUNT}" &gt;/dev/null 2&gt;&amp;1 || ok=0
+            fi
+            ;;
+        esac
+      fi
+      if [ "${healthy_once}" -eq 1 ] &amp;&amp; [ "${ok}" -eq 0 ]; then
+        fails=$((fails + 1))
+        echo "HeadStart: health check failed (${fails}/3)"
+      else
+        fails=0
+      fi
+      if [ "${fails}" -ge 3 ]; then
+        echo "HeadStart: daemon unresponsive; killing it so the media server falls back to its native mount."
+        kill -KILL "${child}" 2&gt;/dev/null
+      fi
+    done
+
+    echo "HeadStart: daemon exited (status ${status}); detaching container overlay."
+    detach_container_mounts
+    unmount_host_fuse
+
+    if [ "${stopping}" -eq 1 ] || [ "${status}" -eq 2 ]; then
+      break
+    fi
+    echo "HeadStart: restarting daemon in 5s..."
+    sleep 5 &amp;
     sleeper=$!
-    # Returns as soon as EITHER the daemon or the 30s timer exits, so a crash is detached immediately.
-    wait -n 2&gt;/dev/null
-    rc=$?
-    kill "${sleeper}" 2&gt;/dev/null
-    if [ "${stopping}" -eq 1 ]; then
-      wait "${child}" 2&gt;/dev/null
-      status=$?
-      break
-    fi
-    if ! kill -0 "${child}" 2&gt;/dev/null; then
-      status=${rc}
-      break
-    fi
-    ok=0
-    health="$(curl -fsS -m 10 "${health_url}" 2&gt;/dev/null)"
-    if [ -n "${health}" ]; then
-      ok=1
-      healthy_once=1
-      # Probe the FUSE path only once listings are catalog-backed (never wakes sleeping disks).
-      case "${health}" in
-        *catalog=ready*)
-          if grep -qs " ${FUSE_MOUNT} fuse.headstart " /proc/mounts; then
-            timeout -s KILL 20 ls "${FUSE_MOUNT}" &gt;/dev/null 2&gt;&amp;1 || ok=0
-          fi
-          ;;
-      esac
-    fi
-    if [ "${healthy_once}" -eq 1 ] &amp;&amp; [ "${ok}" -eq 0 ]; then
-      fails=$((fails + 1))
-      echo "HeadStart: health check failed (${fails}/3)"
-    else
-      fails=0
-    fi
-    if [ "${fails}" -ge 3 ]; then
-      echo "HeadStart: daemon unresponsive; killing it so the media server falls back to its native mount."
-      kill -KILL "${child}" 2&gt;/dev/null
-    fi
+    wait "${sleeper}" 2&gt;/dev/null
   done
-  echo "HeadStart: daemon exited (status ${status}); detaching container overlay."
-  detach_container_mounts
-  unmount_host_fuse
 }
 
 start_headstart() {
@@ -239,16 +551,19 @@ start_headstart() {
     echo "HeadStart is already running (PID $(cat "${PID_FILE}"))."
     return 0
   fi
-  if [ -z "${SSD_STORE}" ]; then
-    echo "HeadStart: no Unraid cache/NVMe pool configured in ${CFG_FILE}; skipping start." &gt;&amp;2
-    return 1
+  if ! mountpoint -q /mnt/user 2&gt;/dev/null; then
+    echo "HeadStart: Unraid array (/mnt/user) is not started yet; HeadStart will start automatically when the array starts."
+    return 0
   fi
-  validate_store || return 1
-  if [ ! -d "${MEDIA_ROOT}" ]; then
+  validate_and_lock_store || return 1
+  if [ "${MEDIA_ROOT}" != "auto" ] &amp;&amp; [ ! -d "${MEDIA_ROOT}" ]; then
     echo "HeadStart: media root ${MEDIA_ROOT} is not mounted yet." &gt;&amp;2
     return 1
   fi
-  mkdir -p "${SSD_STORE}" "${FUSE_MOUNT}"
+  if [ "${SSD_STORE}" != "auto" ]; then
+    mkdir -p "${SSD_STORE}"
+  fi
+  mkdir -p "${FUSE_MOUNT}"
   # Clear any dead layer left by an unclean shutdown before starting.
   detach_container_mounts
   unmount_host_fuse
@@ -262,7 +577,7 @@ stop_headstart() {
   detach_container_mounts
   if [ -f "${PID_FILE}" ]; then
     pid="$(cat "${PID_FILE}")"
-    if kill -0 "${pid}" 2&gt;/dev/null; then
+    if [ -n "${pid}" ] &amp;&amp; kill -0 "${pid}" 2&gt;/dev/null; then
       kill -TERM "${pid}" 2&gt;/dev/null || true
       for _ in $(seq 1 20); do
         kill -0 "${pid}" 2&gt;/dev/null || break
@@ -309,6 +624,12 @@ cat &gt; "${PLUGIN_EMHTTP}/event/started" &lt;&lt;'EVSTART'
 EVSTART
 chmod 0755 "${PLUGIN_EMHTTP}/event/started"
 
+cat &gt; "${PLUGIN_EMHTTP}/event/stopping_docker" &lt;&lt;'EVDOCKER'
+#!/usr/bin/env bash
+/usr/local/emhttp/plugins/headstart/rc.headstart stop || true
+EVDOCKER
+chmod 0755 "${PLUGIN_EMHTTP}/event/stopping_docker"
+
 cat &gt; "${PLUGIN_EMHTTP}/event/stopping_svcs" &lt;&lt;'EVSTOP'
 #!/usr/bin/env bash
 /usr/local/emhttp/plugins/headstart/rc.headstart stop || true
@@ -328,6 +649,7 @@ set -euo pipefail
 echo "Removing HeadStart..."
 CFG_FILE="/boot/config/plugins/headstart/headstart.cfg"
 SSD_STORE=""
+FUSE_MOUNT="/mnt/disks/headstart_media"
 if [ -f "${CFG_FILE}" ]; then
   # shellcheck disable=SC1090
   source "${CFG_FILE}"
@@ -337,30 +659,36 @@ if [ -x /usr/local/emhttp/plugins/headstart/rc.headstart ]; then
   /usr/local/emhttp/plugins/headstart/rc.headstart stop || true
 fi
 
-# Only ever delete directories that are verifiably HeadStart stores (token + index or chunk dir).
+# Only ever delete directories that are verifiably HeadStart preload stores.
 is_headstart_store() {
-  [ -d "$1" ] &amp;&amp; [ -f "$1/token" ] &amp;&amp; { [ -f "$1/index.json" ] || [ -d "$1/chunks" ]; }
+  [ -d "$1" ] &amp;&amp; {
+    [ -f "$1/token" ] || [ -d "$1/chunks" ] || [ -f "$1/index.json" ] || [ -f "$1/catalog.json" ]
+  }
 }
 
-if [ -n "${SSD_STORE}" ] &amp;&amp; is_headstart_store "${SSD_STORE}"; then
+if [ -n "${SSD_STORE}" ] &amp;&amp; [ "${SSD_STORE}" != "auto" ] &amp;&amp; is_headstart_store "${SSD_STORE}"; then
   case "${SSD_STORE}" in
-    /mnt/user|/mnt/user/*|/mnt/user0|/mnt/user0/*|/mnt/disk[0-9]*|/boot|/boot/*)
+    /mnt/user|/mnt/user/*|/mnt/user0|/mnt/user0/*|/mnt/disk[0-9]*|/mnt/parity*|/boot|/boot/*)
       echo "Not removing ${SSD_STORE}: it is on the array or flash drive; delete it manually if intended."
       ;;
     *)
       PARENT_DIR="$(dirname "${SSD_STORE}")"
       echo "Removing HeadStart SSD preload cache at: ${SSD_STORE}"
       rm -rf "${SSD_STORE}"
-      if [ "$(basename "${PARENT_DIR}")" = "headstart" ]; then
-        rmdir "${PARENT_DIR}" 2&gt;/dev/null || true
-      fi
+      case "$(basename "${PARENT_DIR}")" in
+        .headstart|headstart)
+          rm -f "${PARENT_DIR}/catalog.json" "${PARENT_DIR}/catalog.clean" "${PARENT_DIR}/.initial-harvest-complete" 2&gt;/dev/null || true
+          rmdir "${PARENT_DIR}" 2&gt;/dev/null || true
+          ;;
+      esac
       ;;
   esac
 fi
 
-for pool_dir in /mnt/*/headstart; do
+for pool_dir in /mnt/*/.headstart /mnt/*/headstart; do
+  [ -d "${pool_dir}" ] || continue
   case "${pool_dir}" in
-    /mnt/user/*|/mnt/user0/*|/mnt/disk[0-9]*/*|/mnt/disks/*|/mnt/remotes/*|/mnt/addons/*|/mnt/rootshare/*)
+    /mnt/user/*|/mnt/user0/*|/mnt/disk[0-9]*/*|/mnt/parity*/*|/mnt/disks/*|/mnt/remotes/*|/mnt/addons/*|/mnt/rootshare/*)
       continue
       ;;
   esac
@@ -372,10 +700,29 @@ for pool_dir in /mnt/*/headstart; do
     rm -f "${pool_dir}/bin/headstart"
     rmdir "${pool_dir}/bin" 2&gt;/dev/null || true
   fi
+  rm -f "${pool_dir}/catalog.json" "${pool_dir}/catalog.clean" "${pool_dir}/headstart.log" 2&gt;/dev/null || true
   rmdir "${pool_dir}" 2&gt;/dev/null || true
 done
 
-rm -f /usr/local/bin/headstart
+# Remove any share config generated by HeadStart if the corresponding directory no longer exists.
+if [ -d /boot/config/shares ]; then
+  for scfg in /boot/config/shares/*.cfg; do
+    [ -f "${scfg}" ] || continue
+    if grep -q '^# Generated by HeadStart' "${scfg}" 2&gt;/dev/null; then
+      rm -f "${scfg}"
+    fi
+  done
+  if [ -f /boot/config/shares/headstart.cfg ]; then
+    has_share_dir=0
+    for d in /mnt/*/headstart; do
+      [ -e "$d" ] &amp;&amp; has_share_dir=1 &amp;&amp; break
+    done
+    [ "${has_share_dir}" -eq 0 ] &amp;&amp; rm -f /boot/config/shares/headstart.cfg
+  fi
+fi
+
+[ -n "${FUSE_MOUNT}" ] &amp;&amp; rmdir "${FUSE_MOUNT}" 2&gt;/dev/null || true
+rm -f /usr/local/bin/headstart /etc/logrotate.d/headstart /var/run/headstart.pid /var/log/headstart.log /var/log/headstart.log.*
 rm -rf /usr/local/emhttp/plugins/headstart /boot/config/plugins/headstart
 echo "HeadStart removed cleanly. Original media shares and media server libraries are untouched."
 </INLINE>
